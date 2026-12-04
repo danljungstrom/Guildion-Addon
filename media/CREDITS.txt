@@ -1,3 +1,13 @@
-icon.tga, portrait.tga: "Spartan helmet" by Delapouite, https://game-icons.net/1x1/delapouite/spartan-helmet.html
-Licensed under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Recoloured and set on a
-dark ground for Guildion.
+Fonts (media/fonts/), SIL Open Font License 1.1, from github.com/google/fonts at commit
+35e77c3854970a550d9894a85aba21420813a019:
+  Cinzel Decorative Bold, Copyright (c) 2012 Natanael Gama, with Reserved Font Name 'Cinzel'.
+  Cinzel Regular, instanced at weight 400 from the variable font Cinzel[wght].ttf,
+  Copyright 2020 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel).
+  Marcellus Regular, Copyright (c) 2012 Brian J. Bonislawsky DBA Astigmatic (AOETI),
+  with Reserved Font Name "Marcellus".
+  Each licence is next to its font (OFL-*.txt).
+
+coin.tga, coin128.tga: drawn by addon/tools/media/build.mjs around "Spartan helmet" by Delapouite
+  (game-icons.net, CC BY 3.0).
+ui/gear.tga: drawn by addon/tools/media/build.mjs from "Cog" by Lorc (game-icons.net, CC BY 3.0).
+ui/round, ring, glow, pill, knob, grip: drawn by addon/tools/media/build.mjs (MIT, this repo).

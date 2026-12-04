@@ -20,6 +20,7 @@ GM.LIMITS = {
   rollsPerAward = 40,
   guildMembers = 1000, -- members one guild roster snapshot carries (export/guild.lua)
   guildRanks = 20,
+  absenceRows = 2000, -- away and offline stretches one session keeps (record/roster.lua); not exported yet
 }
 
 -- Unix seconds on the realm's clock. Never os.time(): the player's PC clock can be wrong.
@@ -119,4 +120,24 @@ function util.FormatDate(time)
     return util.NO_DATE
   end
   return date("%Y-%m-%d %H:%M", time)
+end
+
+-- A stored time on the realm's clock, as the client's own clock shows it: "19:34", "9:05".
+-- The realm's offset from UTC is read from GetGameTime() now and rounded to a quarter of an
+-- hour (every time zone is a whole one), which also absorbs the second the two clocks can
+-- tick apart.
+function util.RealmClock(time)
+  if not util.IsFinite(time) then
+    return util.NO_DATE
+  end
+  local hour, minute = GetGameTime()
+  local utc = math.floor(util.Now() / 60) % 1440
+  local offset = (math.floor(((hour * 60 + minute - utc) % 1440) / 15 + 0.5) * 15) % 1440
+  local at = (math.floor(time / 60) + offset) % 1440
+  return string.format("%d:%02d", math.floor(at / 60), at % 60)
+end
+
+-- "1 kill", "2 kills".
+function util.Plural(n, one, many)
+  return n .. " " .. (n == 1 and one or many)
 end

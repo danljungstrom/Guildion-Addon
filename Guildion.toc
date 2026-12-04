@@ -2,8 +2,8 @@
 ## Title: Guildion
 ## Notes: Records a raid (attendance, pulls, loot) and exports it for the Guildion web app.
 ## Author: danljungstrom
-## Version: 0.5.0
-## IconTexture: Interface\AddOns\Guildion\media\icon
+## Version: 0.8.0
+## IconTexture: Interface\AddOns\Guildion\media\coin
 ## SavedVariables: GuildionDB
 ## OptionalDeps: Gargul
 ## X-Curse-Project-ID: 1768945
@@ -14,6 +14,7 @@ libs/LibDeflate/LibDeflate.lua
 
 core/init.lua
 core/util.lua
+core/final-bosses.lua
 core/db.lua
 core/json.lua
 core/base64.lua
@@ -26,15 +27,28 @@ record/gargul.lua
 
 export/payload.lua
 export/guild.lua
+export/outbox.lua
 
 ui/theme.lua
-ui/widgets.lua
+ui/layout.lua
+ui/fonts.lua
+ui/art.lua
+ui/controls.lua
+ui/lists.lua
+ui/sections.lua
+ui/tabs.lua
+ui/frame.lua
 ui/main.lua
 ui/strip.lua
+ui/closeout.lua
+ui/raid.lua
+ui/log.lua
 ui/sessions.lua
-ui/current.lua
+ui/guildtab.lua
 ui/settings.lua
 ui/minimap.lua
 ui/options.lua
+ui/news.lua
+ui/welcome.lua
 
 core/commands.lua

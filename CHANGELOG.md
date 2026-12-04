@@ -4,6 +4,44 @@ The newest version is on top. The heading of the top entry, `## Version` in
 `Guildion/Guildion.toc` and the "Current version" line in `docs/ADDON.md` name the same
 version; `tests/units/version_test.lua` and `tools/release.sh` both refuse anything else.
 
+## 0.8.0
+
+- An outbox for the Guildion sync app: every finished raid log and guild roster is also kept in
+  the saved data (`GuildionDB.outbox`) for 14 days, at most 20 of each kind, so the app can
+  upload it from outside the game. Nothing in the game changes; the copy box works as before.
+- **Offer Sync now when a raid ends** (Settings, Export; off by default): the close-out panel
+  gets a **Sync now** button that reloads the interface, so the saved file is up to date for
+  the app.
+- The guild roster is read quietly every 6 hours (never in combat) so the app has a fresh one.
+
+## 0.7.0
+
+- A new window: our own rounded frame with a banner, the tabs across the top and our own art.
+- The guild roster export has a tab of its own, **Guild**, with the guild's size and what the
+  export holds; it left the History tab's footer.
+- Settings is the gear tab at the far right, in four sections: Recording, Export, Interface,
+  About.
+- Every switch applies the moment you flip it.
+- Scale the window with the grip in its bottom-right corner (60 to 140 %); change its width and
+  height from the right and bottom edges.
+- Window opacity in Settings, Interface, fades the backgrounds and never the words.
+- The minimap button shows a centred, round coin.
+- An entry in the minimap's AddOns menu on clients that have one.
+- What's New: this note, once per version.
+- A short welcome on a first install.
+- New **Raid** tab: the raid's eight groups as the client's raid frames show them, each player
+  tagged away, offline, left or late, with a tooltip of their evening on the realm clock (joined,
+  every time away or offline, when they left). The header counts who is here, away, offline and
+  gone. The addon now keeps these away and offline stretches in its saved data; they are not in
+  the copied log yet.
+- **Log** holds the pulls and loot that Current showed; **History** is the old Sessions tab.
+- A close-out panel when the last boss dies or the recording ends: one click to the copy box, Ctrl+C,
+  and it says where to paste (Raids, Wrap up, Addon log). History marks a copied raid with a green
+  check, and its **Export** button is now **Copy for Guildion**.
+- The setting "Open the window when a recording ends" is now "Offer to copy the log when a raid
+  ends".
+- Mark kill and Mark wipe say why they are greyed out. The window's smallest size is now 460x360.
+
 ## 0.5.0
 
 - The addon is now called **Guildion**: the folder is `Guildion` and the command is `/gc` (or

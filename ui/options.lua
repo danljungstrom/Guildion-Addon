@@ -1,6 +1,6 @@
 -- Guildion -- ui/options.lua
 -- The entry in the game's own settings (Esc > Options > AddOns): a page that says what the
--- addon is and opens its windows. The settings themselves stay in the addon's settings window,
+-- addon is and opens its windows. The settings themselves stay in the Settings view of the addon's window,
 -- so there is one place that paints and writes them; this page only leads there.
 --
 -- Registered with the Settings API (1.15 and later); a client without it gets the old
@@ -31,12 +31,17 @@ local function Build()
   local p = CreateFrame("Frame", options.NAME)
   p:Hide()
 
-  p.title = ui.MakeLabel(p, "large", "accent")
-  p.title:SetPoint("TOPLEFT", p, "TOPLEFT", INSET, -INSET)
+  p.coin = p:CreateTexture(nil, "ARTWORK")
+  p.coin:SetTexture(ui.ART.coin)
+  p.coin:SetSize(32, 32)
+  p.coin:SetPoint("TOPLEFT", p, "TOPLEFT", INSET, -INSET)
+
+  p.title = ui.MakeLabel(p, "head", "head")
+  p.title:SetPoint("LEFT", p.coin, "RIGHT", 10, 0)
   p.title:SetText(options.TITLE .. " " .. GM.version)
 
-  p.about = ui.MakeLabel(p, "normal", "textDim")
-  p.about:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -8)
+  p.about = ui.MakeLabel(p, "row", "textDim")
+  p.about:SetPoint("TOPLEFT", p.coin, "BOTTOMLEFT", 0, -8)
   p.about:SetText(options.ABOUT)
 
   p.settings = ui.MakePanelButton(p, "primary")

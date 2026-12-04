@@ -1,9 +1,11 @@
 -- Guildion -- ui/sessions.lua
--- The Sessions tab: every stored session, newest first, one 16 px row each. Choosing a row
--- enables Export (the action the screen is for) and Delete (quiet, and asked about first).
+-- The History tab: every stored session, newest first, one 16 px row each, a green check after
+-- the date of one already copied for Guildion. Choosing a row enables Copy for Guildion (the
+-- action the screen is for; it opens the close-out panel's copy step) and Delete (quiet, and
+-- asked about first).
 local _, GM = ...
 
-GM.sessionsTab = { key = "sessions", label = "Sessions", icon = GM.theme.TEX.tabSessions }
+GM.sessionsTab = { key = "history", label = "History" }
 local tab = GM.sessionsTab
 local ui = GM.ui
 local util = GM.util
@@ -18,7 +20,7 @@ tab.RECORDING = "recording" -- what the Length column says about the session bei
 -- and those, measured, never a number typed in here. The one column without a sample takes
 -- what the others leave, and is cut to fit.
 tab.COLUMNS = {
-  { key = "date", header = "Date", sample = "0000-00-00 00:00" },
+  { key = "date", header = "Date", sample = "0000-00-00 00:00", extra = 14 }, -- room for the check
   { key = "instances", header = "Instances" },
   { key = "duration", header = "Length", sample = "00h 00m", also = { tab.RECORDING }, right = true },
   { key = "result", header = "K / W", sample = "00 / 00", right = true },
@@ -26,6 +28,7 @@ tab.COLUMNS = {
   { key = "loot", header = "Loot", sample = "000", right = true },
 }
 local GAP = 8
+tab.CHECK = 12 -- the copied check's size; the date column's `extra` holds it and a 2 px gap
 
 -- One row of the list, as plain text per column: what the tests read.
 function tab.RowText(summary)
@@ -40,7 +43,7 @@ function tab.RowText(summary)
 end
 
 local function ColumnWidth(column)
-  local width = math.max(ui.TextWidth("small", column.sample), ui.TextWidth("small", column.header))
+  local width = math.max(ui.TextWidth("small", column.sample) + (column.extra or 0), ui.TextWidth("small", column.header))
   local also = column.also
   for i = 1, (also and #also or 0) do
     width = math.max(width, ui.TextWidth("small", also[i]))
@@ -115,6 +118,11 @@ local function BuildRow(parent, poolIndex)
   local row = ui.DressRow(CreateFrame("Button", nil, parent), { zebra = poolIndex })
   row.cells = MakeCells(row, "text", 4)
   ui.SetColor(row.cells.date, "accentSoft")
+  row.check = row:CreateTexture(nil, "ARTWORK")
+  row.check:SetSize(tab.CHECK, tab.CHECK)
+  row.check:SetPoint("RIGHT", row.cells.date, "RIGHT", 0, 0)
+  row.check:SetTexture(GM.theme.TEX.copied)
+  row.check:Hide()
   row:SetScript("OnClick", function(self)
     local moved = tab.Choose(self.sessionId)
     -- Delete is greyed out for the session being recorded and a greyed button cannot say why.
@@ -143,6 +151,7 @@ local function FillRow(row, s)
   end
   ui.Fit(row.cells.instances, text.instances, row.cells.instances:GetWidth())
   ui.SetColor(row.cells.duration, summary.open and "profit" or "text")
+  row.check:SetShown(s.copiedAt ~= nil)
   row:SetSelected(s.id == tab.selectedId)
 end
 
@@ -186,10 +195,10 @@ function tab.Select(id)
   GM.main.Paint()
 end
 
-local function Export()
+local function CopyForGuildion()
   local s = Selected()
   if s then
-    GM.strip.Export(s)
+    GM.closeout.Copy(s.id)
   end
 end
 
@@ -211,9 +220,9 @@ end
 
 tab.buttons = {
   {
-    text = "Export",
+    text = "Copy for Guildion",
     kind = "primary",
-    onClick = Export,
+    onClick = CopyForGuildion,
     enabled = function()
       return Selected() ~= nil
     end,
@@ -227,21 +236,6 @@ tab.buttons = {
       return s ~= nil and s ~= GM.session.Current()
     end,
   },
-  {
-    text = "Guild roster",
-    kind = "quiet",
-    onClick = function()
-      GM.strip.ExportGuild()
-    end,
-    enabled = function()
-      return IsInGuild()
-    end,
-  },
 }
-
--- Joining or leaving a guild changes whether the Guild roster button can work.
-GM.RegisterEvent("PLAYER_GUILD_UPDATE", function()
-  GM.main.RequestPaint()
-end)
 
 GM.main.AddTab(tab)

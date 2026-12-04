@@ -28,7 +28,10 @@ local function CloseStalePull(s)
 end
 
 -- The client can announce the end of a fight twice (a re-sync right after the first one). A
--- second END for the boss that just finished is that echo, not a second kill.
+-- second END for the boss that just finished is that echo, not a second kill. Right after a
+-- /reload or relog the client can repeat the last END too, catching up on what already
+-- happened: inside that window an END for the boss the last row already ended is the same echo
+-- (a real new kill would have opened its own row with an ENCOUNTER_START first).
 encounters.ECHO_SECONDS = 5
 
 local function JustEnded(s, encounterID)
@@ -36,7 +39,7 @@ local function JustEnded(s, encounterID)
   if not pull or not pull.stop or pull.id ~= encounterID then
     return false
   end
-  return util.Now() - pull.stop <= encounters.ECHO_SECONDS
+  return util.Now() - pull.stop <= encounters.ECHO_SECONDS or GM.session.JustEntered()
 end
 
 local function NewPull(s, encounterID, name, groupSize)
@@ -84,7 +87,7 @@ local function MarkedPull(s, encounterID)
   return nil
 end
 
--- The Current tab's "Mark kill" and "Mark wipe": ends the open pull now, with the officer's
+-- The Raid and Log tabs' "Mark kill" and "Mark wipe": ends the open pull now, with the officer's
 -- result. For a boss whose ENCOUNTER_END never fires. `manual` is an internal helper, like
 -- `seen`; export/payload.lua never reads it. Returns whether there was a pull to end.
 function encounters.MarkResult(kill)
@@ -149,6 +152,11 @@ function encounters.OnEnd(_, encounterID, name, _, groupSize, success)
   pull.stop = util.Now()
   pull.kill = success == 1 or success == true
   GM.session.Touch(s)
+  -- Only the game's own result: a Mark kill is the officer's guess, and the officer is
+  -- already at the window.
+  if pull.kill and GM.FINAL_BOSSES[encounterID] then
+    GM.session.LastBoss(s, encounterID)
+  end
 end
 
 -- Index of the newest kill that ended at most `seconds` ago, else nil. Loot comes off a dead

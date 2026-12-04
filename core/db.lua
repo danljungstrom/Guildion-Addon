@@ -19,10 +19,16 @@ db.DEFAULTS = {
     debugDungeon = false, -- also record in a party inside a 5-man dungeon
     minimapButton = true,
     minimapAngle = 220, -- degrees around the minimap, 0 = east, counter-clockwise
-    promptExport = true, -- open the window when a raid ends
+    promptExport = true, -- offer to copy the log when a raid ends (ui/closeout.lua)
+    windowScale = 1, -- the window's own scale, 0.6 .. 1.4 (the grip in its corner)
+    windowOpacity = 1, -- the backgrounds' alpha, 0.5 .. 1 (text and controls stay opaque)
+    newsSeen = "", -- the last version whose What's New was shown
+    welcomeSeen = false, -- the first-run welcome was shown (or skipped)
+    offerSync = false, -- offer Sync now (a UI reload) when a raid ends: for the sync app
   },
-  window = { width = 560, height = 420 }, -- plus `point` once the player has moved it
+  window = { width = 600, height = 460 }, -- plus `point` once the player has moved it
   sessions = {},
+  outbox = {}, -- finished exports for the sync app (export/outbox.lua)
 }
 
 -- db.MIGRATIONS[n] upgrades the data from version n to n + 1, in place.
@@ -84,6 +90,12 @@ local RANGE = {
   end,
   minimapAngle = function(n)
     return n % 360
+  end,
+  windowScale = function(n)
+    return GM.util.Clamp(math.floor(n * 100 + 0.5) / 100, 0.6, 1.4)
+  end,
+  windowOpacity = function(n)
+    return GM.util.Clamp(math.floor(n * 100 + 0.5) / 100, 0.5, 1)
   end,
 }
 
@@ -175,20 +187,31 @@ function db.Window()
     width = GM.util.IsFinite(stored.width) and stored.width or default.width,
     height = GM.util.IsFinite(stored.height) and stored.height or default.height,
     point = ValidPoint(stored.point) and { stored.point[1], stored.point[2], stored.point[3], stored.point[4] } or nil,
+    scale = db.Setting("windowScale"),
   }
 end
 
--- Stores what `fields` names (width, height, point) and keeps the rest. Refused while locked.
+-- Stores what `fields` names (width, height, point, scale) and keeps the rest; `point = false`
+-- clears the point. Refused while locked.
 function db.SaveWindow(fields)
   if db.locked or not db.data then
     return false
   end
   local window = db.Window()
+  local point = fields.point
+  if point == nil then
+    point = window.point
+  elseif point == false then
+    point = nil -- "Reset window position": back to the centre
+  end
   db.data.window = {
     width = fields.width or window.width,
     height = fields.height or window.height,
-    point = fields.point or window.point,
+    point = point,
   }
+  if fields.scale then
+    db.SetSetting("windowScale", fields.scale)
+  end
   return true
 end
 

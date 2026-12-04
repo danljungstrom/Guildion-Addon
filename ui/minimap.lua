@@ -2,8 +2,8 @@
 -- The minimap button: left click opens or closes the window, right click opens a small menu,
 -- a left drag walks the button around the minimap's rim.
 --
--- Deliberately a plain minimap button (a named Button on Minimap wearing the stock tracking
--- ring) and not one of our own widgets: button-collector addons find buttons by exactly that shape.
+-- A named Button on Minimap, 31 px like every addon's, with our coin centred in it (round in
+-- its own file, so no tracking ring, disc or trim). Button collectors find it by its name and parent.
 -- The place is saved as an ANGLE, not a point: the rim is round, and an x/y pair saved at one
 -- UI scale lands off the circle at another.
 local _, GM = ...
@@ -16,11 +16,8 @@ local T = GM.theme
 minimap.NAME = "GuildionMinimapButton"
 minimap.HIDDEN = "minimap button hidden. The settings bring it back: %s, then the Settings tab."
 
--- The stock button, in LibDBIcon's numbers so ours lines up with every other addon's: a 31 px
--- button, the 53 px ring drawn from TOPLEFT, a 20 px dark disc under a 17 px icon.
-local SIZE, RING = 31, 53
-local DISC, DISC_X, DISC_Y = 20, 7, -5
-local ICON, ICON_X, ICON_Y = 17, 7, -6
+-- 31 px, as every minimap button; the coin 25 px, centred.
+local SIZE, ICON = 31, 25
 local RIM = 5 -- how far the button's centre sits outside the minimap's edge
 
 -- Degrees around (mx, my) at which (cx, cy) lies: 0 = east, counter-clockwise, 0 <= a < 360.
@@ -78,13 +75,16 @@ function minimap.MenuItems()
   return items
 end
 
+-- Left: the window. Right: Settings (the compartment) or the menu (the button).
+local function OpenSettings()
+  GM.settings.Show()
+end
+
 local ACTIONS = {
   window = function()
     GM.main.Show()
   end,
-  settings = function()
-    GM.settings.Show()
-  end,
+  settings = OpenSettings,
   start = function()
     GM.session.Start()
   end,
@@ -151,22 +151,15 @@ local function Build()
   b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   b:RegisterForDrag("LeftButton")
 
-  -- The disc fills the ring's hole, so the square icon never shows the map behind its corners.
-  b.disc = b:CreateTexture(nil, "BACKGROUND")
-  b.disc:SetTexture(T.TEX.minimapDisc)
-  b.disc:SetSize(DISC, DISC)
-  b.disc:SetPoint("TOPLEFT", b, "TOPLEFT", DISC_X, DISC_Y)
   b.icon = b:CreateTexture(nil, "ARTWORK")
-  b.icon:SetTexture(T.TEX.minimapIcon)
-  b.icon:SetTexCoord(0.05, 0.95, 0.05, 0.95)
+  b.icon:SetTexture(ui.ART.coin)
   b.icon:SetSize(ICON, ICON)
-  b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", ICON_X, ICON_Y)
-  -- The ring is off-centre in its own file: anchored TOPLEFT, as every minimap button does.
-  b.ring = b:CreateTexture(nil, "OVERLAY")
-  b.ring:SetTexture(T.TEX.minimapRing)
-  b.ring:SetSize(RING, RING)
-  b.ring:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
-  b:SetHighlightTexture(T.TEX.minimapGlow)
+  b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
+  b.glow = b:CreateTexture(nil, "HIGHLIGHT")
+  b.glow:SetTexture(T.TEX.minimapGlow)
+  b.glow:SetBlendMode("ADD")
+  b.glow:SetSize(SIZE, SIZE)
+  b.glow:SetPoint("CENTER", b, "CENTER", 0, 0)
 
   b:SetScript("OnClick", function(_, mouseButton)
     if mouseButton == "RightButton" then
@@ -225,3 +218,56 @@ function minimap.Apply()
 end
 
 GM.OnLoad(minimap.Apply)
+
+-- Re-place on the rim when the minimap changes size (a skin, a scale change).
+local function FollowMinimap()
+  if minimap.sizeHooked or not Minimap.HookScript then
+    return
+  end
+  minimap.sizeHooked = true
+  Minimap:HookScript("OnSizeChanged", function()
+    if minimap.button and minimap.button:IsShown() then
+      minimap.Position(minimap.angle or GM.db.Setting("minimapAngle"))
+    end
+  end)
+end
+
+-- The addon compartment (the minimap's AddOns menu). Only when the client has one with
+-- RegisterAddon; whether WoW Forever does is checked in game. Its click handler has been
+-- called (buttonName) and (data, { buttonName = ... }) across client versions: both are read.
+local function ClickButton(a, b)
+  if type(a) == "string" then
+    return a
+  end
+  if type(b) == "table" and b.buttonName then
+    return b.buttonName
+  end
+  if type(a) == "table" and a.buttonName then
+    return a.buttonName
+  end
+  return "LeftButton"
+end
+
+function minimap.RegisterCompartment()
+  local frame = AddonCompartmentFrame
+  if type(frame) ~= "table" or type(frame.RegisterAddon) ~= "function" then
+    return false
+  end
+  return pcall(frame.RegisterAddon, frame, {
+    text = "Guildion",
+    icon = ui.ART.coin,
+    notCheckable = true,
+    func = function(a, b)
+      if ClickButton(a, b) == "RightButton" then
+        OpenSettings()
+      else
+        GM.main.Toggle()
+      end
+    end,
+  })
+end
+
+GM.OnLoad(function()
+  FollowMinimap()
+  minimap.RegisterCompartment()
+end)

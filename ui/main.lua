@@ -1,9 +1,9 @@
 -- Guildion -- ui/main.lua
--- The main window's shell: the client's chrome with our helmet as its portrait, the attic
--- (the chosen tab's name, the version and the recording mark), the side tabs down the right
--- edge (the views, then Settings), the status line, and the hooks the rest of ui/ builds into. It knows no tab by name:
--- ui/sessions.lua and ui/current.lua register themselves with main.AddTab, ui/strip.lua builds
--- the footer through main.OnBuild. The window is built on first use: a player who never opens
+-- The main window: our own frame (ui/frame.lua), the tabs across the top under the banner
+-- (Raid, Log, History; Settings is the gear at the far right), the footer with the active tab's
+-- buttons on the left and the version and recording mark on the right, the status line above
+-- the footer, and the hooks the rest of ui/ builds into. It knows no tab by name but the two it opens on (main.DefaultTab): every view
+-- registers itself with main.AddTab, ui/strip.lua builds the footer through main.OnBuild. The window is built on first use: a player who never opens
 -- it pays nothing for it.
 --
 -- ui/ reads sessions only through record/session.lua's API and hears about changes through
@@ -13,9 +13,13 @@ local _, GM = ...
 GM.main = {}
 local main = GM.main
 local ui = GM.ui
+local T = GM.theme
 
 main.NAME = "GuildionWindow"
-main.MIN_W, main.MIN_H = 420, 280
+-- 360 high is the smallest the Raid tab's eight full groups fit under the 58 px banner, the
+-- tabs and the 44 px footer (raid_test measures it); 500 wide the narrowest the History tab's
+-- columns fit at the 12 px row font (sessions_test).
+main.MIN_W, main.MIN_H = 500, 360
 -- Short enough to fit the status line at the smallest window: a line cut off in the middle is
 -- the one line the player must not miss. main_test measures it.
 main.LOCKED = "Saved data is from a newer version of the addon. Update it."
@@ -26,9 +30,9 @@ main.active = nil -- the chosen tab's key
 local builders, painters, layouts = {}, {}, {}
 local status = { text = "", token = "textDim" }
 
--- tab = { key, label, icon, Build = fn(panel), Paint = fn(), Layout = fn() or nil,
+-- tab = { key, label, Build = fn(panel), Paint = fn(), Layout = fn() or nil,
 --         Select = fn(sessionId) or nil, buttons = { spec, ... } or nil }
--- icon is the texture on the tab's side tab; label is its tooltip and the attic's heading.
+-- label is the name on the tab's top tab (Settings is the gear and shows none).
 -- Build runs once, when the window is built; Paint whenever the tab is on screen and something
 -- changed; Layout after a resize; Select when main.Reveal names a session. `buttons` are the
 -- tab's actions in the footer; ui/strip.lua describes a spec.
@@ -96,11 +100,11 @@ local function PaintStatus(f)
 end
 
 local function PaintMeta(f)
-  if GM.session.Current() then
-    f:SetMeta("v" .. GM.version .. "  recording", "profit")
-  else
-    f:SetMeta("v" .. GM.version)
-  end
+  local recording = GM.session.Current() and true or false
+  f.version:SetText("v" .. GM.version)
+  f.mark:SetShown(recording)
+  f.recording:SetShown(recording)
+  f.metaFlow()
 end
 
 local ticking = false
@@ -155,6 +159,9 @@ function main.RequestPaint()
 end
 
 function main.Layout()
+  if main.frame then
+    main.frame.tabs:Layout()
+  end
   for i = 1, #main.tabs do
     if main.tabs[i].Layout then
       main.tabs[i].Layout()
@@ -172,70 +179,79 @@ function main.SetTab(key)
   main.active = key
   for i = 1, #main.tabs do
     local tab = main.tabs[i]
-    if tab.button then
-      tab.button:SetActive(tab.key == key)
+    if tab.panel then
       tab.panel:SetShown(tab.key == key)
     end
   end
-  -- The side tabs are icons; the chosen one's name is said where it reads without the mouse.
-  main.frame:SetHeading(Tab(key).label)
+  main.frame.tabs:Select(key)
   if changed then
     status.text, status.token = "", "textDim"
   end
   main.Paint()
 end
 
--- How far below the window's top edge the first side tab hangs: clear of the title bar.
-local SIDE_TOP = 40
-
--- The tabs go down the window's right edge, outside it, as the spellbook's do. Their column is
--- a frame of its own beside the window (f.sideTabs), raised to the window's level so the tab
--- art tucks under the window's border; a window opened beside this one goes beside the column.
+-- The tabs across the top, under the banner. Settings, when registered, is the gear at the
+-- far right; the rest are text tabs in the order they were added.
 local function BuildTabs(f)
-  f.sideTabs = CreateFrame("Frame", nil, f)
-  f.sideTabs:SetFrameLevel(f:GetFrameLevel())
-  f.sideTabs:SetPoint("TOPLEFT", f, "TOPRIGHT", 0, 0)
-  f.sideTabs:SetPoint("BOTTOMLEFT", f, "BOTTOMRIGHT", 0, 0)
-  f.sideTabs:SetWidth(ui.SIDE_TAB.size)
-  -- The window is clamped to the screen, but the column hangs outside it: widen the clamp to
-  -- take the column in, or a window dragged to the right edge pushes the tabs off the screen.
-  f:SetClampRectInsets(0, ui.SIDE_TAB.size, 0, 0)
-  local stack = ui.Stack(f.sideTabs, { top = SIDE_TOP, gap = ui.SIDE_TAB.gap })
+  local text, gear = {}, nil
   for i = 1, #main.tabs do
     local tab = main.tabs[i]
-    tab.button = ui.MakeSideTab(f.sideTabs, tab.icon, tab.label)
-    tab.button:SetScript("OnClick", function()
-      main.SetTab(tab.key)
-    end)
-    stack:Add(tab.button, ui.SIDE_TAB.size)
+    if tab.key == "settings" then
+      gear = tab.key
+    else
+      text[#text + 1] = { key = tab.key, text = tab.label }
+    end
+  end
+  f.tabs = ui.MakeTopTabs(f, {
+    tabs = text,
+    gear = gear,
+    onSelect = function(key)
+      main.SetTab(key)
+    end,
+  })
+  f.tabs:SetPoint("TOPLEFT", f.banner, "BOTTOMLEFT", f.inset, 0)
+  f.tabs:SetPoint("TOPRIGHT", f.banner, "BOTTOMRIGHT", -f.inset, 0)
+  for i = 1, #main.tabs do
+    local tab = main.tabs[i]
+    tab.button = f.tabs.byKey[tab.key]
     tab.panel = CreateFrame("Frame", nil, f.body)
     tab.panel:SetAllPoints(f.body)
     tab.panel:Hide()
     tab.Build(tab.panel)
   end
-  -- Settings, last in the column: it opens the settings window and changes nothing in this
-  -- one, so it is never the chosen view. It is lit while that window is open
-  -- (main.SettingsShown, which ui/settings.lua calls).
-  f.settingsTab = ui.MakeSideTab(f.sideTabs, GM.theme.TEX.cog, "Settings")
-  f.settingsTab:SetScript("OnClick", function()
-    GM.settings.Toggle()
-  end)
-  stack:Add(f.settingsTab, ui.SIDE_TAB.size)
-  f.settingsTab:SetActive(GM.settings and GM.settings.frame and GM.settings.frame:IsShown())
+  f.tabs:Layout()
 end
 
--- The settings window says when it opens and closes, so its side tab here lights with it.
-function main.SettingsShown(shown)
-  if main.frame then
-    main.frame.settingsTab:SetActive(shown)
+-- The footer's right end: the version, then (while a session records) the green mark and the
+-- word; laid from the right, and the box is as wide as what it holds. No separator and a 4 px
+-- gap: at the minimum width a tab's footer buttons need all the rest of the footer.
+local function BuildMeta(f)
+  f.meta = CreateFrame("Frame", nil, f.footerBar)
+  f.meta:SetPoint("TOPRIGHT", f.footerBar, "TOPRIGHT", -(f.inset + ui.WINDOW.grip), 0)
+  f.meta:SetPoint("BOTTOMRIGHT", f.footerBar, "BOTTOMRIGHT", -(f.inset + ui.WINDOW.grip), 0)
+  f.version = ui.MakeLabel(f.meta, "small", "textDim")
+  f.mark = f.meta:CreateTexture(nil, "ARTWORK")
+  f.mark:SetTexture(ui.ART.knob)
+  f.mark:SetSize(8, 8)
+  f.mark:SetVertexColor(T.C.profit[1], T.C.profit[2], T.C.profit[3], 1)
+  f.recording = ui.MakeLabel(f.meta, "small", "profit")
+  f.recording:SetText("recording")
+  function f.metaFlow()
+    local flow = ui.Flow(f.meta, { middle = true, gap = 4 })
+    for _, piece in ipairs({ f.recording, f.mark }) do
+      if piece:IsShown() then
+        flow:AddRight(piece, piece == f.mark and 8 or nil)
+      end
+    end
+    flow:AddRight(f.version)
+    f.meta:SetWidth(flow:Width())
   end
+  f.metaFlow()
 end
 
 local function Build()
   local f = ui.MakeWindow(main.NAME, {
     title = "Guildion",
-    portrait = GM.theme.TEX.portrait,
-    resizable = true,
     minW = main.MIN_W,
     minH = main.MIN_H,
     onMoved = function(point)
@@ -244,28 +260,45 @@ local function Build()
     onResized = function(width, height)
       GM.db.SaveWindow({ width = width, height = height })
     end,
+    onScaled = function(scale)
+      GM.db.SaveWindow({ scale = scale })
+    end,
   })
   f:Place(GM.db.Window())
 
+  -- Bottom up: the footer bar on the window's bottom edge (the active tab's buttons on the
+  -- left in f.footer, the version and the recording mark on the right), the status line on
+  -- it, and the body between the tabs and the status line. Every piece hangs off its
+  -- neighbour, so a resize needs no arithmetic. The meta stops short of the scale grip.
+  f.footerBar = CreateFrame("Frame", nil, f)
+  f.footerBar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
+  f.footerBar:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+  f.footerBar:SetHeight(44)
+  f.footerLine = f.footerBar:CreateTexture(nil, "BORDER")
+  f.footerLine:SetTexture(ui.ART.white)
+  f.footerLine:SetHeight(1)
+  f.footerLine:SetPoint("TOPLEFT", f.footerBar, "TOPLEFT", f.inset, 0)
+  f.footerLine:SetPoint("TOPRIGHT", f.footerBar, "TOPRIGHT", -f.inset, 0)
+  f.footerLine:SetVertexColor(T.C.edge[1], T.C.edge[2], T.C.edge[3], T.ALPHA.sectionRing)
+  BuildMeta(f)
 
-  -- Bottom up: the footer on the window's edge, the status line on the footer, and the body
-  -- takes what is left between the head and the status line. Every piece hangs off its
-  -- neighbour, so a resize needs no arithmetic. The footer stops short of the resize grip.
-  f.footer = CreateFrame("Frame", nil, f)
-  f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", f.inset, f.inset)
-  f.footer:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -f.inset - 8, f.inset)
-  f.footer:SetHeight(22)
+  f.footer = CreateFrame("Frame", nil, f.footerBar)
+  f.footer:SetPoint("LEFT", f.footerBar, "LEFT", f.inset, 0)
+  f.footer:SetPoint("RIGHT", f.meta, "LEFT", -8, 0)
+  f.footer:SetHeight(ui.BUTTON.height)
   f.status = ui.MakeLabel(f, "small", "textDim")
-  f.status:SetPoint("BOTTOMLEFT", f.footer, "TOPLEFT", 2, 5)
-  f.status:SetPoint("BOTTOMRIGHT", f.footer, "TOPRIGHT", -2, 5)
+  f.status:SetPoint("BOTTOMLEFT", f.footerBar, "TOPLEFT", f.inset + 2, 5)
+  f.status:SetPoint("BOTTOMRIGHT", f.footerBar, "TOPRIGHT", -f.inset - 2, 5)
   f.status:SetJustifyH("LEFT")
   f.body = CreateFrame("Frame", nil, f)
   BuildTabs(f)
-  f.body:SetPoint("TOPLEFT", f.titleBar, "BOTTOMLEFT", 0, -6)
+  f.body:SetPoint("TOPLEFT", f.tabs, "BOTTOMLEFT", 0, -8)
   f.body:SetPoint("BOTTOMRIGHT", f.status, "TOPRIGHT", 2, 5)
   for i = 1, #builders do
     builders[i](f)
   end
+  -- After every background of the window and its tabs registered.
+  ui.SetOpacity(GM.db.Setting("windowOpacity"))
 
   f:HookScript("OnSizeChanged", main.Layout)
   f:HookScript("OnShow", main.Paint)
@@ -277,6 +310,16 @@ local function Build()
   return f
 end
 
+-- The tab the window opens on: Raid while a session records, else History; the first tab
+-- when this build has neither (the shell's own tests use stand-in tabs).
+function main.DefaultTab()
+  local want = GM.session.Current() and "raid" or "history"
+  if Tab(want) then
+    return want
+  end
+  return main.tabs[1] and main.tabs[1].key
+end
+
 -- The window is published only once Build ran to the end: a tab that throws halfway would
 -- otherwise leave a shell on main.frame that every later /gc shows and every export writes
 -- into. Nothing beats the next attempt building it again.
@@ -286,9 +329,10 @@ function main.Show()
     f = Build()
     main.frame = f
   end
-  if not main.active and main.tabs[1] then
-    -- First opening: straight to the live view when there is one.
-    main.SetTab((GM.session.Current() and Tab("current")) and "current" or main.tabs[1].key)
+  -- Every opening starts on the live view while there is one, else on History. Show on a window
+  -- already open changes nothing.
+  if not f:IsShown() and main.tabs[1] then
+    main.SetTab(main.DefaultTab())
   end
   f:Show()
 end
@@ -311,68 +355,15 @@ function main.Reveal(key, sessionId)
   end
 end
 
--- ---------------------------------------------------------------------------
--- The prompt to export: a raid ended, here is its log
--- ---------------------------------------------------------------------------
-
-main.PROMPT = "Raid logged. Export copies it for the raid page."
-
-local waiting -- the session the prompt is held back for while the player is in combat
-
--- Not for a session the resume path closed (one that went stale while the player was offline:
--- record/session.lua says "resume"), and not for one with nothing in it (a Start and Stop to
--- try the addon out). A raid that really ends in the first seconds after a /reload does prompt.
-local function WorthPrompting(s, why)
-  if why == "resume" or not GM.db.Setting("promptExport") then
-    return false
-  end
-  return #s.players > 1 or #s.encounters > 0
-end
-
--- Opens the window on the session's row. It never takes the keyboard: the raid may have
--- ended in the middle of a sentence the player is typing.
-local function Prompt(id)
-  if InCombatLockdown() then
-    waiting = id
-    return
-  end
-  waiting = nil
-  -- Read again here, not only where the session closed: a prompt held back for a long fight
-  -- fires minutes later, and the setting may have been turned off in between.
-  if not GM.db.Setting("promptExport") then
-    return
-  end
-  if not GM.session.Find(id) then
-    return
-  end
-  -- Mid-copy the player is one Ctrl+C away from the string they asked for: moving the tab or
-  -- the chosen row under them would close the box and throw that away. The line says the raid
-  -- was logged; the row is one click away when they are done.
-  if GM.strip.mode == "copy" then
-    main.SetStatus(main.PROMPT)
-    return
-  end
-  main.Reveal("sessions", id)
-  main.SetStatus(main.PROMPT)
-end
-
--- The player exported the session themselves while the prompt waited for combat to end: there
--- is nothing left to offer them. ui/strip.lua says so.
-function main.Exported(id)
-  if waiting == id then
-    waiting = nil
+-- Settings > Interface > Reset: the default size, centred, scale 1. Place applies the scale.
+function main.ResetWindow()
+  local default = GM.db.DEFAULTS.window
+  GM.db.SaveWindow({ point = false, width = default.width, height = default.height, scale = 1 })
+  if main.frame then
+    main.frame:Place(GM.db.Window())
   end
 end
 
-GM.RegisterEvent("PLAYER_REGEN_ENABLED", function()
-  if waiting then
-    Prompt(waiting)
-  end
-end)
-
-GM.session.OnChange(function(s, what, why)
-  if what == "close" and WorthPrompting(s, why) then
-    Prompt(s.id)
-  end
+GM.session.OnChange(function()
   main.RequestPaint()
 end)

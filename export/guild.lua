@@ -1,7 +1,8 @@
 -- Guildion -- export/guild.lua
 -- The guild roster as a snapshot for the app's roster import: the same GM1 envelope as a raid
--- log, with kind "guild" (docs/ADDON.md, lib/addon/payload.schema.ts). Read on demand
--- (/gc export guild, the Sessions tab's Guild roster button) and never stored.
+-- log, with kind "guild" (docs/ADDON.md, lib/addon/payload.schema.ts). Read on demand (/gc export
+-- guild, the History tab's Guild roster button) and quietly every 6 hours by export/outbox.lua,
+-- which keeps the snapshots in the outbox for the sync app.
 --
 -- The client lists offline members only while the roster panel's "Show offline members" is
 -- ticked, and counts and indexes over that list. The read turns it on, asks the server for a
@@ -20,6 +21,7 @@ guild.WAIT_SECONDS = 5
 local pending -- callbacks waiting for the roster; nil while no request is out
 local restoreOffline -- the player's own setting, put back after the read
 local waitToken -- the timeout belonging to the request that is out
+local pendingQuiet -- true while every request waiting on the roster asked for a quiet read
 
 local function AskServer()
   if C_GuildInfo and C_GuildInfo.GuildRoster then
@@ -56,8 +58,9 @@ local function Ranks(rowRanks, highest)
   return ranks
 end
 
--- The roster as the client holds it now, or nil and a reason.
-function guild.Read()
+-- The roster as the client holds it now, or nil and a reason. `quiet`: a read nobody asked for
+-- (the outbox's), which never prints; the player did not start it and could not act on it.
+function guild.Read(quiet)
   local name = GetGuildInfo("player")
   if not name or name == "" then
     return nil, "the guild's name is not known yet. Try again in a moment."
@@ -118,21 +121,30 @@ function guild.Read()
   if #members == 0 then
     return nil, "the guild roster has not loaded yet. Try again in a moment."
   end
-  if missing then
+  if missing and not quiet then
     GM.Print(string.format("the export holds %d of %d guild members; some were still loading. Export again in a moment.", #members, total))
   end
   return snap
+end
+
+local snapshotWatchers = {}
+
+-- fn(snap, quiet) runs after every successful roster read, whoever asked for it (the Guild tab,
+-- the slash command, the outbox's quiet read); `quiet` is true when only quiet requests waited
+-- on it. export/outbox.lua listens; nothing here knows it.
+function guild.OnSnapshot(fn)
+  snapshotWatchers[#snapshotWatchers + 1] = fn
 end
 
 local function Finish(failure)
   if not pending then
     return
   end
-  local callbacks = pending
-  pending, waitToken = nil, nil
+  local callbacks, quiet = pending, pendingQuiet
+  pending, waitToken, pendingQuiet = nil, nil, nil
   local ok, snap, why = true, nil, failure
   if not failure then
-    ok, snap, why = pcall(guild.Read)
+    ok, snap, why = pcall(guild.Read, quiet)
   end
   if restoreOffline ~= nil then
     SetGuildRosterShowOffline(restoreOffline)
@@ -144,20 +156,28 @@ local function Finish(failure)
   for i = 1, #callbacks do
     GM.Safely(callbacks[i], snap, why)
   end
+  if snap then
+    for i = 1, #snapshotWatchers do
+      GM.Safely(snapshotWatchers[i], snap, quiet)
+    end
+  end
 end
 
 -- Reads the roster and calls onReady(snapshot) or onReady(nil, reason). A request made while
--- one is out waits for the same answer.
-function guild.Request(onReady)
+-- one is out waits for the same answer, and that read is quiet (see guild.Read) only if every
+-- request waiting on it passed `quiet`: the player's own read still says when it came up short.
+function guild.Request(onReady, quiet)
   if not IsInGuild() then
     GM.Safely(onReady, nil, "you are not in a guild.")
     return
   end
   if pending then
     pending[#pending + 1] = onReady
+    pendingQuiet = pendingQuiet and quiet and true or false
     return
   end
   pending = { onReady }
+  pendingQuiet = quiet and true or false
   if GetGuildRosterShowOffline and SetGuildRosterShowOffline then
     restoreOffline = GetGuildRosterShowOffline() and true or false
     SetGuildRosterShowOffline(true)

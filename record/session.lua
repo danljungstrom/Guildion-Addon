@@ -14,6 +14,12 @@
 --                 a pull a relog interrupted also carries `seen`, and one the officer ended
 --                 by hand carries `manual`: internal helpers export/payload.lua never reads
 --   loot       = { { t, p, item, qty, enc } }   enc is nil for trash loot
+--   absence    = { { p, kind, zone, from, to } }  kind "away" (zone: where) or "offline"; to is
+--                 nil while it lasts. 0.6.0, not exported yet; an older session has none
+--   groups     = { [p] = subgroup }             the raid group each player was last seen in
+--   copiedAt   = the first Ctrl+C in a copy box holding this session's log (ui/strip.lua)
+--   closeoutCopiedAt = the copy the last-boss panel finished (ui/closeout.lua): the end of the
+--                 recording then offers nothing more
 local _, GM = ...
 
 GM.session = {}
@@ -66,7 +72,8 @@ local watchers = {}
 
 -- fn(s, what, why) runs after every write to a session: what is "open", "touch" (a recorder
 -- wrote something), "close" or "delete", and `why` names the path that did it when there is
--- more than one ("resume": a session found stale at load, closed where it was last seen).
+-- more than one ("resume": a session found stale at load, closed where it was last seen;
+-- "stop": the officer ended it, /gc stop or End raid), or "copied" (session.MarkCopied).
 -- This is how ui/ hears about changes, so no recorder ever calls into ui/. It fires often
 -- (every roster event): a watcher should only note that something changed and repaint later.
 function session.OnChange(fn)
@@ -90,6 +97,21 @@ local function Changed(s, what, why)
     GM.Safely(watchers[i], s, what, why)
   end
   notifying = false
+end
+
+local bossWatchers = {}
+
+-- fn(s, encounterID) runs when the game reports the kill of a raid's last boss
+-- (core/final-bosses.lua) in the session being recorded. record/encounters.lua reports it
+-- through session.LastBoss; ui/closeout.lua listens, so no recorder calls into ui/.
+function session.OnLastBoss(fn)
+  bossWatchers[#bossWatchers + 1] = fn
+end
+
+function session.LastBoss(s, encounterID)
+  for i = 1, #bossWatchers do
+    GM.Safely(bossWatchers[i], s, encounterID)
+  end
 end
 
 -- The stored list, or nil when there is none to read: locked data was written by a newer addon
@@ -320,6 +342,19 @@ function session.Close(at, why)
     end
   end
   s.presence = kept
+  -- Absence rows (record/roster.lua) are clipped the same way: an open one ends with the
+  -- session, and one that only begins after the end is time outside it.
+  if type(s.absence) == "table" then
+    local away = {}
+    for i = 1, #s.absence do
+      local row = s.absence[i]
+      if row.from <= at then
+        row.to = math.max(row.from, math.min(row.to or at, at))
+        away[#away + 1] = row
+      end
+    end
+    s.absence = away
+  end
   local pull = s.encounters[#s.encounters]
   if pull and not pull.stop then
     pull.stop = math.max(pull.start, pull.seen or at)
@@ -333,6 +368,16 @@ function session.Close(at, why)
   local kills, wipes = session.Counts(s)
   GM.Print(string.format("Raid logged: %d kills, %d wipes. %s export", kills, wipes, GM.COMMAND))
   Changed(s, "close", why)
+end
+
+-- The player pressed Ctrl+C in a copy box holding this session's log. The first copy is the
+-- one stored: the History tab marks the row from then on.
+function session.MarkCopied(s)
+  if not s or s.copiedAt then
+    return
+  end
+  s.copiedAt = util.Now()
+  Changed(s, "copied")
 end
 
 -- Why the session being recorded cannot be deleted. One text: Delete refuses with it, and the
@@ -359,8 +404,8 @@ function session.Delete(id)
   return false, "no such session."
 end
 
--- What the window shows of a session: one row of the Sessions list, the header of the
--- Current tab. `now` (default: the server clock) ends a session that is still open.
+-- What the window shows of a session: one row of the History list, the header of the
+-- Raid and Log tabs. `now` (default: the server clock) ends a session that is still open.
 function session.Summary(s, now)
   local kills, wipes = session.Counts(s)
   local instances, presence = List(s.instances), List(s.presence)
@@ -496,7 +541,7 @@ function session.Stop()
     GM.Print("not recording.")
     return
   end
-  session.Close(util.Now())
+  session.Close(util.Now(), "stop")
   if InGroup() and InRecordedInstance(nil) then
     GM.db.data.suppressAuto = true
   end
